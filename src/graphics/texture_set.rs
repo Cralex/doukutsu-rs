@@ -613,6 +613,9 @@ impl TextureSet {
                     <= f32::EPSILON
                 {
                     orig_dimensions.0 as f32 / size.0 as f32
+                } else if cfg!(target_os = "msdos") {
+                    // drsdos/pack.py only packs original-size art.
+                    1.0
                 } else if constants.is_cs_plus && constants.base_paths.iter().any(|p| p.contains("/ogph")) && !ignore_ogph {
                     1.0
                 } else if constants.is_cs_plus {

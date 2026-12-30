@@ -475,6 +475,11 @@ impl EngineConstants {
     /// Sprite/texture scale multiplier for the loaded data files.
     /// CS+ data ships 2×-density textures; freeware and NXEngine use 1×.
     pub fn texture_scale(&self) -> u32 {
+        // The DOS screen is always 320x240, and drsdos/pack.py only packs original-size art.
+        #[cfg(target_os = "msdos")]
+        return 1;
+
+        #[cfg(not(target_os = "msdos"))]
         if self.is_cs_plus {
             2
         } else {
@@ -1832,7 +1837,8 @@ impl EngineConstants {
         log::info!("Applying Cave Story+ constants patches...");
 
         self.is_cs_plus = true;
-        self.supports_og_textures = true;
+        // DOS packs hold only one set of art, so there is nothing to switch between.
+        self.supports_og_textures = !cfg!(target_os = "msdos");
         self.tex_sizes.insert("Caret".to_owned(), (320, 320));
         self.tex_sizes.insert("MyChar".to_owned(), (200, 384));
         self.tex_sizes.insert("Npc/NpcRegu".to_owned(), (320, 410));

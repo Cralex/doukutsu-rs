@@ -229,6 +229,9 @@ impl Settings {
     pub fn load(ctx: &Context) -> GameResult<Settings> {
         if let Ok(file) = user_open(ctx, "/settings.json") {
             match serde_json::from_reader::<_, Settings>(file) {
+                #[cfg(target_os = "msdos")]
+                Ok(settings) => return Ok(Settings { original_textures: true, ..settings.upgrade() }),
+                #[cfg(not(target_os = "msdos"))]
                 Ok(settings) => return Ok(settings.upgrade()),
                 Err(err) => log::warn!("Failed to deserialize settings: {}", err),
             }
@@ -517,7 +520,7 @@ impl Default for Settings {
         Settings {
             version: current_version(),
             seasonal_textures: true,
-            original_textures: false,
+            original_textures: cfg!(target_os = "msdos"),
             shader_effects: false,
             light_cone: true,
             // Neither is visible at 320x240 with one drawn frame per tick.
