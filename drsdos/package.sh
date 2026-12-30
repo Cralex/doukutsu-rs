@@ -1,6 +1,6 @@
 #!/bin/bash
 # Without arguments: makes build/doukutsu-rs-dos.zip, the program and the packer without game files.
-# With a game folder (see pack.py): makes build/cavestory-dos.zip or build/cavestory-wiiware-dos.zip, ready to play.
+# With a game folder (see pack.py): makes build/cavestory-dos.zip, or one named after the edition.
 set -euo pipefail
 game=${1:+$(cd "$1" && pwd)}
 cd "$(dirname "$0")"

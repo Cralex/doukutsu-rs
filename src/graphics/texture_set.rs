@@ -526,7 +526,15 @@ impl TextureSet {
         }
     }
 
-    fn load_image(&self, ctx: &mut Context, roots: &Vec<String>, path: &str) -> GameResult<Box<dyn BackendTexture>> {
+    fn load_image(
+        &self,
+        ctx: &mut Context,
+        constants: &EngineConstants,
+        name: &str,
+        path: &str,
+        ignore_ogph: bool,
+    ) -> GameResult<Box<dyn BackendTexture>> {
+        let roots = &constants.base_paths;
         let img = {
             let mut buf = [0u8; 8];
 
@@ -545,6 +553,18 @@ impl TextureSet {
             }
             rgba
         };
+        // Double-size art only costs time on a 320x240 screen, so keep every other pixel.
+        #[cfg(target_os = "msdos")]
+        let img = {
+            let (width, height) = img.dimensions();
+            if Self::texture_scale(constants, name, (width as u16, height as u16), ignore_ogph) == 0.5 {
+                RgbaImage::from_fn(width / 2, height / 2, |x, y| *img.get_pixel(x * 2, y * 2))
+            } else {
+                img
+            }
+        };
+        #[cfg(not(target_os = "msdos"))]
+        let _ = (name, ignore_ogph);
         let (width, height) = img.dimensions();
 
         create_texture(ctx, width as u16, height as u16, &img)
@@ -581,6 +601,30 @@ impl TextureSet {
         path
     }
 
+    /// The size the game expects a texture to have, relative to its real size.
+    fn texture_scale(constants: &EngineConstants, name: &str, size: (u16, u16), ignore_ogph: bool) -> f32 {
+        let orig_dimensions = constants.tex_sizes.get(name).unwrap_or(&size);
+
+        if f32::abs((orig_dimensions.0 as f32 / size.0 as f32) - (orig_dimensions.1 as f32 / size.1 as f32))
+            <= f32::EPSILON
+        {
+            orig_dimensions.0 as f32 / size.0 as f32
+        } else if cfg!(target_os = "msdos") {
+            // drsdos/pack.py puts original-size art in place of the double-size art, so tell them apart by width.
+            if constants.is_cs_plus && size.0 as u32 * 3 > orig_dimensions.0 as u32 * 4 {
+                0.5
+            } else {
+                1.0
+            }
+        } else if constants.is_cs_plus && constants.base_paths.iter().any(|p| p.contains("/ogph")) && !ignore_ogph {
+            1.0
+        } else if constants.is_cs_plus {
+            0.5
+        } else {
+            1.0
+        }
+    }
+
     pub fn load_texture(
         &self,
         ctx: &mut Context,
@@ -606,23 +650,7 @@ impl TextureSet {
         ) -> GameResult<SubBatch> {
             let size = texture.dimensions();
 
-            let orig_dimensions = constants.tex_sizes.get(name).unwrap_or(&size);
-
-            let scale =
-                if f32::abs((orig_dimensions.0 as f32 / size.0 as f32) - (orig_dimensions.1 as f32 / size.1 as f32))
-                    <= f32::EPSILON
-                {
-                    orig_dimensions.0 as f32 / size.0 as f32
-                } else if cfg!(target_os = "msdos") {
-                    // drsdos/pack.py only packs original-size art.
-                    1.0
-                } else if constants.is_cs_plus && constants.base_paths.iter().any(|p| p.contains("/ogph")) && !ignore_ogph {
-                    1.0
-                } else if constants.is_cs_plus {
-                    0.5
-                } else {
-                    1.0
-                };
+            let scale = TextureSet::texture_scale(constants, name, size, ignore_ogph);
 
             let width = (size.0 as f32 * scale) as _;
             let height = (size.1 as f32 * scale) as _;
@@ -640,10 +668,10 @@ impl TextureSet {
             })
         }
 
-        let main_tex = self.load_image(ctx, &constants.base_paths, &path)?;
+        let main_tex = self.load_image(ctx, constants, name, &path, ignore_ogph)?;
         let main_batch = make_batch(ctx, name, constants, main_tex, ignore_ogph)?;
         let glow_batch = if let Some(glow_path) = glow_path {
-            match self.load_image(ctx, &constants.base_paths, &glow_path) {
+            match self.load_image(ctx, constants, name, &glow_path, ignore_ogph) {
                 Ok(tex) => Some(make_batch(ctx, name, constants, tex, ignore_ogph)?),
                 Err(_) => None,
             }

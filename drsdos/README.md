@@ -1,9 +1,19 @@
 # doukutsu-rs for MS-DOS
 
-Plays freeware Cave Story and the WiiWare version on DOS, made with [webRcade](https://www.webrcade.com)'s DOSBox
+Plays Cave Story on DOS, made with [webRcade](https://www.webrcade.com)'s DOSBox
 player in mind. It needs a Pentium, 16 MB of memory and a video card with VESA 2.0. Sound Blaster cards are supported.
 
-Data from other Cave Story+ versions and `.ogg` music don't work yet.
+| Game files | Status |
+| --- | --- |
+| Freeware | Works |
+| WiiWare | Works |
+| [NXEngine-evo](https://github.com/nxengine/nxengine-evo/releases) | Works, in English and without its mods |
+| CSE2 Enhanced | Should work; only tested with a stand-in |
+| Cave Story+ for PC (2011), WiiWare demo | Should work; only tested with stand-ins |
+| Cave Story+ for Switch | Experimental; only tested with a stand-in, and always 4:3 |
+
+Stand-ins are other versions' files, arranged the same way. If you own one of these, please report how it goes.
+`.ogg` music isn't supported. The 2026 PC update of Cave Story+ isn't supported by doukutsu-rs itself.
 
 ## Playing
 
@@ -16,6 +26,9 @@ You don't need to build anything. You need Python 3.8 or newer, and your own cop
      contains `Doukutsu.exe` and `data`.
    - **WiiWare:** unpack your WAD with [WiiPy](https://github.com/NinjaCheetah/WiiPy/releases):
      `wiipy wad unpack "Cave Story.wad" wiiware`. You need the folder this makes, with the `.app` files.
+   - **NXEngine-evo, CSE2 Enhanced, Cave Story+ for PC:** you need the folder that contains `data`.
+   - **Cave Story+ for Switch:** dump its RomFS, update included, as the [main README](../README.md) describes. You need
+     the folder that contains `data`.
 3. In a terminal, in the folder from step 1, run the packer with the folder from step 2:
 
    ```sh
@@ -26,7 +39,7 @@ You don't need to build anything. You need Python 3.8 or newer, and your own cop
 
 This makes two things:
 
-- `cavestory-dos.zip` or `cavestory-wiiware-dos.zip`, for [webRcade](#webrcade) or DOSBox Pure.
+- `cavestory-dos.zip`, or for example `cavestory-wiiware-dos.zip`, for [webRcade](#webrcade) or DOSBox Pure.
 - `CAVE.DAT`. To play in DOSBox or on a real computer, copy it to one folder with `CAVE.EXE` and `CWSDPMI.EXE`, and
   start `CAVE.EXE`.
 
@@ -35,11 +48,11 @@ In DOSBox, set `cputype=pentium` and about `cycles=fixed 77000`. If the game doe
 
 The game files are copyrighted, so please don't share the zip or `CAVE.DAT`.
 
-### About the WiiWare version
+### About Cave Story+
 
-The DOS version uses its original-size art, because the screen is 320x240 and the double-size art takes three times as
+The DOS version uses the original-size art, because the screen is 320x240 and the double-size art takes three times as
 long to draw. Where an extra mode changed the double-size art only, `pack.py` shrinks the changed parts. The music is
-Organya. Curly Story, Boss Attack and Sanctuary Time Attack are under "Challenges" on the title screen.
+Organya. Extra modes, such as Curly Story, are under "Challenges" on the title screen.
 
 ## Building
 
@@ -77,7 +90,7 @@ Upload the zip somewhere webRcade can read it, and add an item like this to a fe
 
 `cpuSpeed` 8 is "Pentium, 100 MHz". The game holds 50 frames per second there with some room to spare. Higher settings
 only make the browser work harder. Keep the `uid` the same between versions, because saves belong to it. Give
-the WiiWare version its own `uid`.
+each edition its own `uid`.
 
 | Gamepad | Key | Action |
 | --- | --- | --- |

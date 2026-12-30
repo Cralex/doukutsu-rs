@@ -8,16 +8,18 @@ With an output file, only that file is written.
 
 The game folder is only read. It holds one of these:
 - the freeware game: Doukutsu.exe and the data folder
-- the contents of the WiiWare version's WAD: a number of .app files
-- the WiiWare version, unpacked further: base, and optionally Curly/mod, boss/mod and TimeTrial/mod
+- NXEngine-evo or CSE2 Enhanced, with their data folder
+- Cave Story+ for PC (2011) or Switch: the data folder, with base and mods.txt
+- the contents of the WAD of the WiiWare version or its demo: a number of .app files
 
 Freeware: resources that live inside Doukutsu.exe (music, a few pictures and the stage table) are extracted in memory.
-WiiWare: only the original-size art and the Organya music are packed, because DOS has no use for the rest.
+Cave Story+: only the original-size art and the Organya music are packed, because DOS has no use for the rest.
 """
 import pathlib
 import struct
 import sys
 import zipfile
+import zlib
 
 STAGE_COUNT = 95
 STAGE_ENTRY = 0xC8
@@ -60,7 +62,8 @@ def resources(exe, kind):
 
 
 def bitmap_file(dib):
-    header, bits, used = struct.unpack_from("<I", dib)[0], struct.unpack_from("<H", dib, 14)[0], struct.unpack_from("<I", dib, 32)[0]
+    header, bits = struct.unpack_from("<I", dib)[0], struct.unpack_from("<H", dib, 14)[0]
+    used = struct.unpack_from("<I", dib, 32)[0]
     colors = (used or 1 << bits) if bits <= 8 else 0
     return struct.pack("<2sIHHI", b"BM", 14 + len(dib), 0, 0, 14 + header + 4 * colors) + dib
 
@@ -97,60 +100,144 @@ def freeware(game):
 
 
 class Picture:
-    """An uncompressed BMP as rows of (blue, green, red) tuples."""
+    """A BMP or PNG as rows of (red, green, blue, alpha) tuples."""
 
-    def __init__(self, bmp):
+    def __init__(self, data):
+        self.alpha = False
+        if data[:4] == b"\x89PNG":
+            self.read_png(data)
+        else:
+            self.read_bmp(data)
+
+    def read_bmp(self, bmp):
         start, header = struct.unpack_from("<II", bmp, 10)
-        self.width, self.height, _, bits, compression = struct.unpack_from("<iiHHI", bmp, 18)
-        if bits not in (1, 4, 8) or compression or self.height < 0:
+        self.width, height, _, bits, compression = struct.unpack_from("<iiHHI", bmp, 18)
+        self.height = abs(height)
+        if bits not in (1, 4, 8, 24, 32) or compression not in (0, 3):
             raise ValueError("unsupported kind of bitmap")
-        colors = [tuple(bmp[at:at + 3]) for at in range(14 + header, start - 3, 4)]
+        # One of Nicalis's files has more colors than its type allows, so read only what can be used.
+        used = min((start - 14 - header) // 4, 1 << bits) if bits <= 8 else 0
+        colors = [(bmp[at + 2], bmp[at + 1], bmp[at], 255) for at in range(14 + header, 14 + header + 4 * used, 4)]
+        colors += [(0, 0, 0, 255)] * ((1 << bits) - used if bits <= 8 else 0)
         stride = (self.width * bits + 31) // 32 * 4
-        self.rows = []
-        for y in reversed(range(self.height)):
-            line = bmp[start + y * stride:start + (y + 1) * stride]
-            self.rows.append([colors[line[x * bits // 8] >> (8 - bits - x * bits % 8) & (1 << bits) - 1]
-                              for x in range(self.width)])
+        lines = [bmp[start + y * stride:start + (y + 1) * stride] for y in range(self.height)]
+        if height > 0:
+            lines.reverse()
+        if bits <= 8:
+            self.rows = [[colors[line[x * bits // 8] >> (8 - bits - x * bits % 8) & (1 << bits) - 1]
+                          for x in range(self.width)] for line in lines]
+        else:
+            step = bits // 8
+            self.rows = [[(line[x + 2], line[x + 1], line[x], 255) for x in range(0, self.width * step, step)]
+                         for line in lines]
+
+    def read_png(self, png):
+        at, packed, colors, clear = 8, b"", [], b""
+        while at < len(png):
+            size, kind = struct.unpack_from(">I4s", png, at)
+            chunk = png[at + 8:at + 8 + size]
+            at += 12 + size
+            if kind == b"IHDR":
+                self.width, self.height, bits, color, _, _, interlaced = struct.unpack(">IIBBBBB", chunk)
+            elif kind == b"PLTE":
+                colors = [tuple(chunk[i:i + 3]) for i in range(0, len(chunk), 3)]
+            elif kind == b"tRNS":
+                clear = chunk
+            elif kind == b"IDAT":
+                packed += chunk
+        channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]
+        if interlaced or bits == 16 or (bits < 8 and channels > 1) or (clear and color != 3):
+            raise ValueError("unsupported kind of PNG")
+        self.alpha = color in (4, 6) or bool(clear)
+        raw, step = zlib.decompress(packed), max(1, bits * channels // 8)
+        stride = (self.width * bits * channels + 7) // 8
+        above, self.rows = bytearray(stride), []
+        for y in range(self.height):
+            method, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+            for i in range(stride):
+                left, up = line[i - step] if i >= step else 0, above[i]
+                corner = above[i - step] if i >= step else 0
+                if method == 1:
+                    line[i] = line[i] + left & 255
+                elif method == 2:
+                    line[i] = line[i] + up & 255
+                elif method == 3:
+                    line[i] = line[i] + (left + up) // 2 & 255
+                elif method == 4:
+                    guess = left + up - corner
+                    line[i] = line[i] + min((left, up, corner), key=lambda value: abs(guess - value)) & 255
+            above = line
+            if bits < 8:
+                line = [line[x * bits // 8] >> (8 - bits - x * bits % 8) & (1 << bits) - 1 for x in range(self.width)]
+            if color == 3:
+                row = [(*colors[i], clear[i] if i < len(clear) else 255) for i in line]
+            elif color in (0, 4):
+                scale = 255 // ((1 << bits) - 1)
+                row = [(*[line[i] * scale] * 3, line[i + 1] if color == 4 else 255)
+                       for i in range(0, len(line), channels)]
+            else:
+                row = [(*line[i:i + 3], line[i + 3] if color == 6 else 255) for i in range(0, len(line), channels)]
+            self.rows.append(row)
 
     def half(self):
         self.rows = [row[::2] for row in self.rows[::2]]
         self.width, self.height = len(self.rows[0]), len(self.rows)
         return self
 
+    def black_to_clear(self):
+        """Gives a picture without real transparency what the engine would give it."""
+        if not self.alpha:
+            self.rows = [[(0, 0, 0, 0) if pixel[:3] == (0, 0, 0) else pixel for pixel in row] for row in self.rows]
+            self.alpha = True
+
     def cell(self, x, y, size):
         return [row[x:x + size] for row in self.rows[y:y + size]]
 
-    def bmp(self):
+    def save(self):
+        """A PNG if there is real transparency, or else a BMP, where the engine makes black transparent."""
+        if self.alpha:
+            raw = b"".join(b"\0" + b"".join(map(bytes, row)) for row in self.rows)
+            chunks = ((b"IHDR", struct.pack(">IIBBBBB", self.width, self.height, 8, 6, 0, 0, 0)),
+                      (b"IDAT", zlib.compress(raw)), (b"IEND", b""))
+            return b"\x89PNG\r\n\x1a\n" + b"".join(
+                struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+                for kind, data in chunks)
         pad = bytes(-self.width * 3 % 4)
-        bits = b"".join(b"".join(map(bytes, row)) + pad for row in reversed(self.rows))
+        bits = b"".join(b"".join(bytes(pixel[2::-1]) for pixel in row) + pad for row in reversed(self.rows))
         return struct.pack("<2sIIIIiiHHIIiiII", b"BM", 54 + len(bits), 0, 54, 40, self.width, self.height, 1, 24, 0,
                            len(bits), 0, 0, 0, 0) + bits
 
 
+def picture_size(data):
+    if data[:4] == b"\x89PNG":
+        return struct.unpack_from(">II", data, 16)
+    return tuple(map(abs, struct.unpack_from("<ii", data, 18))) if data[:2] == b"BM" else (0, 0)
+
+
 CELL = 16
-# Pictures the engine wants at half size, but that have no original-size version.
-SHRINK = {"title", "ui", "credit01a", "credit02a", "credit03a"}
+PICTURES = ("png", "bmp", "pbm")  # in the order the engine looks for them
+# Original widths of pictures that have no usable original-size version.
+SHRINK = {"title": 320, "ui": 128, "credit01a": 160, "credit02a": 160, "credit03a": 160}
 # Never shown by the engine. It recognizes the WiiWare version by strap_a_en.bmp, so that one stays as an empty file.
 UNUSED = {"strap_a_en", "strap_a_fr", "strap_a_sp", "strap_b_en", "strap_b_fr", "strap_b_sp", "cs_esrb"}
-MODS = {"curly": "Curly", "boss": "boss", "timetrial": "TimeTrial"}
-MOD_TITLES = {"curly": b"Curly Story", "boss": b"Boss Attack", "timetrial": b"Sanctuary"}
+# What the WiiWare version has instead of a mods.txt.
+MODS = {"Curly/mod": b"Curly Story", "boss/mod": b"Boss Attack", "TimeTrial/mod": b"Sanctuary"}
 
 
 def merge(changed, base, original):
     """The original-size sheet, with shrunk art in the cells where a mod changed the double-size sheet."""
-    changed, base = Picture(changed).half(), Picture(base).half()
-    original = Picture(original)
-    result = Picture.__new__(Picture)
-    result.width, result.height = changed.width, changed.height
-    result.rows = [row[:] for row in changed.rows]
-    for y in range(0, changed.height, CELL):
-        for x in range(0, changed.width, CELL):
-            cell = changed.cell(x, y, CELL)
-            old = original.cell(x, y, CELL)
+    result, base, original = Picture(changed).half(), Picture(base).half(), Picture(original)
+    if result.alpha != original.alpha:
+        result.black_to_clear()
+        base.black_to_clear()
+        original.black_to_clear()
+    for y in range(0, result.height, CELL):
+        for x in range(0, result.width, CELL):
+            cell, old = result.cell(x, y, CELL), original.cell(x, y, CELL)
             if cell == base.cell(x, y, CELL) and len(old) == len(cell) and len(old[0]) == len(cell[0]):
                 for i, row in enumerate(old):
                     result.rows[y + i][x:x + CELL] = row
-    return result.bmp()
+    return result.save()
 
 
 def swap_characters(sheet):
@@ -161,7 +248,7 @@ def swap_characters(sheet):
     picture = Picture(sheet)
     quote, curly = picture.rows[:64], picture.rows[-64:]
     picture.rows = [row for _ in range(picture.height // 64 - 1) for row in curly] + quote
-    return picture.bmp()
+    return picture.save()
 
 
 def lz11(data):
@@ -211,84 +298,177 @@ def u8_archive(data):
     return files
 
 
-def wiiware_files(game):
-    """Returns the files of each part of the WiiWare version: "base" and the keys of MODS."""
-    def below(files, folder):
-        return {name[len(folder):]: data for name, data in files.items() if name.startswith(folder)}
+def read_folder(folder):
+    """Returns {lowercase path: content}."""
+    return {path.relative_to(folder).as_posix().lower(): path.read_bytes()
+            for path in sorted(folder.rglob("*")) if path.is_file() and not path.name.startswith(".")}
 
+
+def below(files, folder):
+    return {name[len(folder):]: data for name, data in files.items() if name.startswith(folder)}
+
+
+def wii_archives(game):
+    """Returns {folder: files} for the .app files of a WAD."""
     parts = {}
-    archives = [data for data in (path.read_bytes() for path in sorted(game.glob("*.app"))) if data[:4] == b"U\xaa8-"]
-    if archives:
-        for archive in map(u8_archive, archives):
-            if "data/base/strap_a_en.bmp" in archive:
-                parts["base"] = below(archive, "data/base/")
-            elif "mod/mod.txt" in archive:
-                mod = below(archive, "mod/")
-                title = mod["mod.txt"]
-                title = lz11(title) if title[:1] == b"\x11" else title
-                key = next((k for k, word in MOD_TITLES.items() if word in title), None)
-                if key:
-                    parts[key] = mod
-    else:
-        for key, folder in {"base": game / "base", **{k: game / v / "mod" for k, v in MODS.items()}}.items():
-            if folder.is_dir():
-                parts[key] = {path.relative_to(folder).as_posix().lower(): path.read_bytes()
-                              for path in sorted(folder.rglob("*")) if path.is_file() and path.name[0] != "."}
-    for key, files in parts.items():
-        if any(data[:1] == b"\x11" for name, data in files.items() if name.endswith((".bmp", ".pbm"))):
-            parts[key] = {name: lz11(data) if data[:1] == b"\x11" and not name.startswith("ogg/") else data
-                          for name, data in files.items()}
-    return parts
+    for path in sorted(game.glob("*.app")):
+        data = path.read_bytes()
+        if data[:4] != b"U\xaa8-":
+            continue
+        archive = u8_archive(data)
+        if below(archive, "data/base/"):
+            parts["base"] = below(archive, "data/base/")
+        elif "mod/mod.txt" in archive:
+            title = archive["mod/mod.txt"]
+            title = lz11(title) if title[:1] == b"\x11" else title
+            folder = next((folder for folder, word in MODS.items() if word in title), None)
+            if folder:
+                parts[folder] = below(archive, "mod/")
+    return {folder: parts[folder] for folder in ("base", *MODS) if folder in parts}
 
 
-def wiiware(parts):
-    def size(bmp):
-        return struct.unpack_from("<ii", bmp, 18)
+def mod_folders(mods_txt):
+    """The folders in a mods.txt, whose lines look like "id R+ P1 /Curly/mod/"."""
+    lines = mods_txt.decode("latin-1").replace("\r", "").split("\n")
+    lines = lines[lines.index("=MOD LIST START=") + 1:] if "=MOD LIST START=" in lines else []
+    return [line[line.index("/"):].strip().strip("/") for line in lines if "/" in line]
 
-    base = parts["base"]
+
+def plus_parts(data):
+    """Returns {folder: files} for a data folder with base, and its mods.txt."""
+    everything = {path.relative_to(data).as_posix().lower(): path for path in data.rglob("*") if path.is_dir()}
+    mods_txt = data / "mods.txt"
+    mods_txt = mods_txt.read_bytes() if mods_txt.is_file() else None
+    folders = ["base", *(mod_folders(mods_txt) if mods_txt else MODS)]
+    return {name: read_folder(everything[name.lower()]) for name in folders if name.lower() in everything}, mods_txt
+
+
+def decompress(files):
+    """The files of the WiiWare version are compressed. No others begin like that, but only pictures can prove it."""
+    if any(data[:1] == b"\x11" for name, data in files.items() if name.endswith((".bmp", ".pbm"))):
+        return {name: lz11(data) if data[:1] == b"\x11" and not name.startswith("ogg/") else data
+                for name, data in files.items()}
+    return files
+
+
+def split_name(name):
+    stem, _, kind = name.rpartition(".")
+    return stem, kind
+
+
+def original_art(files):
+    """Replaces files with their versions from ogph, the folder with the original art and sometimes maps.
+
+    Returns the files, and the names of the ones that were replaced.
+    """
+    result = {}
+    for name, data in files.items():
+        stem, kind = split_name(name)
+        if name.startswith(("ogph/", "midi/")) or kind in ("ogg", "xm", "mid", "db") or name == "banner.bin":
+            continue
+        if kind in PICTURES and any(f"{stem}.{better}" in files for better in PICTURES[:PICTURES.index(kind)]):
+            continue
+        result[name] = data
+
+    replaced = set()
+    for name, data in below(files, "ogph/").items():
+        stem, kind = split_name(name)
+        if kind in PICTURES:
+            others = [other for other in (f"{stem}.{k}" for k in PICTURES) if other in result]
+            if stem == "title" and others:  # the engine never uses the original one
+                continue
+            for other in others:
+                del result[other]
+            if kind == "bmp" and data[28] <= 8 and struct.unpack_from("<I", data, 46)[0] > 1 << data[28]:
+                data = Picture(data).save()  # more colors than possible
+        result[name] = data
+        replaced.add(name)
+    return result, replaced
+
+
+def plus(parts, mods_txt):
+    parts = {folder: decompress(files) for folder, files in parts.items()}
+    base = parts.pop("base")
+    originals, _ = original_art(base)
+
     files = {}
-    for name, content in base.items():
-        stem, _, kind = name.rpartition(".")
-        if name.startswith(("ogph/", "ogg/", "midi/")) or kind in ("xm", "db") or name == "banner.bin":
-            continue
-        if kind == "pbm" and stem + ".bmp" in base:
-            continue
+    for name, data in originals.items():
+        stem, kind = split_name(name)
         if stem in UNUSED:
             if stem != "strap_a_en":
                 continue
-            content = b""
-        elif kind == "bmp" and stem in SHRINK:
-            content = Picture(content).half().bmp()
-        elif kind == "bmp":
-            content = base.get("ogph/" + name, content)
-        files["/base/" + name] = content
+            data = b""
+        elif kind in PICTURES and picture_size(data)[0] == 2 * SHRINK.get(stem, 0):
+            data = Picture(data).half().save()
+        files["/base/" + name] = data
+    if "ogph/sellscreen.bmp" in base:  # how the engine recognizes the demo
+        files["/base/ogph/sellscreen.bmp"] = base["ogph/sellscreen.bmp"]
 
-    mods = []
-    for key, folder in MODS.items():
-        mod = parts.get(key, {})
-        if "mod.txt" not in mod:
-            continue
-        mods.append(f"{key} R+ P{len(mods) + 1} /{folder}/mod/")
-        for name, content in mod.items():
-            stem, _, kind = name.rpartition(".")
-            # The game prefers .bmp, and most .pbm files are copies of the original art.
-            if kind == "pbm" and (stem + ".bmp" in mod or stem + ".bmp" in base):
+    base_doubles = {split_name(name)[0]: data for name, data in base.items()
+                    if name.endswith((".bmp", ".png")) and not name.startswith("ogph/")}
+    base_originals = {split_name(name)[0]: data for name, data in below(base, "ogph/").items()
+                      if split_name(name)[1] in PICTURES}
+    for folder, mod in parts.items():
+        packed, replaced = original_art(mod)
+        for name, data in packed.items():
+            stem, kind = split_name(name)
+            # On WiiWare, most .pbm files are copies of the original art, and the game prefers the .bmp files in base.
+            if kind == "pbm" and stem in base_doubles and name not in replaced:
                 continue
-            if kind == "bmp":
-                small, original = mod.get(stem + ".pbm"), base.get("ogph/" + name)
-                half = tuple(n // 2 for n in size(content))
-                if key == "curly" and name == "mychar.bmp":
-                    content = swap_characters(original)
-                elif small and size(small) == half and small not in (original, base.get(stem + ".pbm")):
-                    content = small
-                elif original and size(base[name]) == size(content):
-                    content = merge(content, base[name], original)
-                else:
-                    content = Picture(content).half().bmp()
-            files[f"/{folder.lower()}/mod/{name}"] = content
-    if mods:
-        files["/mods.txt"] = "\n".join(["=MOD LIST START=", *mods, ""]).encode()
+            if kind in ("bmp", "png") and name not in replaced:
+                double, original, small = base_doubles.get(stem), base_originals.get(stem), mod.get(stem + ".pbm")
+                size = picture_size(data)
+                half = tuple(n // 2 for n in size)
+                if folder.lower() == "curly/mod" and stem == "mychar" and original and picture_size(original) == half:
+                    data = swap_characters(original)
+                elif small and picture_size(small) == half and small not in (original, base.get(stem + ".pbm")):
+                    data = small
+                elif original and double and picture_size(double) == size and picture_size(original)[0] == half[0]:
+                    data = merge(data, double, original)
+                # The engine shrinks anything else that is too large.
+            files[f"/{folder.lower()}/{name}"] = data
+
+    if not mods_txt:
+        lines = [f"{folder.partition('/')[0].lower()} R+ P{i + 1} /{folder}/" for i, folder in enumerate(parts)]
+        mods_txt = "\n".join(["=MOD LIST START=", *lines, ""]).encode() if lines else b""
+    if mods_txt:
+        files["/mods.txt"] = mods_txt
     return files
+
+
+def plus_edition(files):
+    if "/base/lighting.tbl" in files:
+        return "switch"
+    if "/base/ogph/sellscreen.bmp" in files:
+        return "wiiware-demo"
+    return "wiiware" if "/base/strap_a_en.bmp" in files else "plus"
+
+
+def plain(data):
+    """NXEngine-evo, CSE2 Enhanced, or a freeware data folder that doukutsu-rs has already extracted."""
+    def wanted(name):
+        return not (name.startswith(("lang/", "stagemeta/", "font_")) or split_name(name)[0].endswith("480fix")
+                    or name.endswith((".ogg", ".json", ".sif", ".exe", ".dll")))
+
+    return {"/" + name: content for name, content in read_folder(data).items() if wanted(name)}
+
+
+def load(game):
+    """Returns the files to pack, and the name of the edition."""
+    if (game / "Doukutsu.exe").is_file() and (game / "data").is_dir():
+        return freeware(game), ""
+    parts = wii_archives(game)
+    if "base" in parts:
+        files = plus(parts, None)
+        return files, plus_edition(files)
+    for data in (game, game / "data"):
+        if (data / "base").is_dir():
+            files = plus(*plus_parts(data))
+            return files, plus_edition(files)
+        for marker, edition in {"mrmap.bin": "cse2e", "stage.dat": "nxengine", "stage.sect": ""}.items():
+            if (data / marker).is_file():
+                return plain(data), edition
+    sys.exit(f"No Cave Story was found in {game}. See the top of this script for what it can contain.")
 
 
 def main():
@@ -296,16 +476,12 @@ def main():
         sys.exit(__doc__)
     game, here = pathlib.Path(sys.argv[1]), pathlib.Path(__file__).resolve().parent
     output = pathlib.Path(sys.argv[2]) if len(sys.argv) == 3 else here / "CAVE.DAT"
-    if (game / "Doukutsu.exe").is_file() and (game / "data").is_dir():
-        files, zip_name = freeware(game), "cavestory-dos.zip"
-    else:
-        parts = wiiware_files(game)
-        if "strap_a_en.bmp" not in parts.get("base", {}):
-            sys.exit(f"No Cave Story was found in {game}. It needs to contain Doukutsu.exe and the data folder, or the "
-                     ".app files of the WiiWare version.")
-        files, zip_name = wiiware(parts), "cavestory-wiiware-dos.zip"
+    files, edition = load(game)
+    zip_name = f"cavestory-{edition}-dos.zip" if edition else "cavestory-dos.zip"
 
     songs = sum(name.endswith(".org") for name in files)
+    if not songs:
+        print("Warning: there is no Organya music (.org files) here, so the game will be silent.")
     names = sorted(files)
     encoded = [n.encode() for n in names]
     table_size = sum(10 + len(n) for n in encoded)

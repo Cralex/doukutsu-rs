@@ -55,6 +55,11 @@ impl AspectRatio {
 
     /// Resolves `Default` to an edition-specific locked aspect. Other variants pass through.
     pub fn resolve(self, data_type: Option<DataType>) -> ResolvedAspect {
+        // The DOS screen can't show anything else.
+        if cfg!(target_os = "msdos") {
+            return ResolvedAspect::Locked { w: 4, h: 3 };
+        }
+
         match self {
             AspectRatio::Unrestricted => ResolvedAspect::Unrestricted,
             AspectRatio::Stretch => ResolvedAspect::Stretch,
