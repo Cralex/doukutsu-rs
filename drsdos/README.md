@@ -8,7 +8,7 @@ player in mind. It needs a Pentium, 16 MB of memory and a video card with VESA 2
 | Freeware | Works |
 | WiiWare | Works |
 | [NXEngine-evo](https://github.com/nxengine/nxengine-evo/releases) | Works, in English and without its mods |
-| CSE2 Enhanced | Should work; only tested with a stand-in |
+| CSE2 Enhanced ([archive](https://github.com/ewancg/CSE2EX)) | Works, with `game_english` or `game_japanese` |
 | Cave Story+ for PC (2011), WiiWare demo | Should work; only tested with stand-ins |
 | Cave Story+ for Switch | Experimental; only tested with a stand-in, and always 4:3 |
 

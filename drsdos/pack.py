@@ -447,10 +447,25 @@ def plus_edition(files):
 def plain(data):
     """NXEngine-evo, CSE2 Enhanced, or a freeware data folder that doukutsu-rs has already extracted."""
     def wanted(name):
-        return not (name.startswith(("lang/", "stagemeta/", "font_")) or split_name(name)[0].endswith("480fix")
+        return not (name.startswith(("lang/", "stagemeta/", "font_", "font/")) or split_name(name)[0].endswith("480fix")
                     or name.endswith((".ogg", ".json", ".sif", ".exe", ".dll")))
 
     return {"/" + name: content for name, content in read_folder(data).items() if wanted(name)}
+
+
+def rename_songs(files, edition):
+    """Gives the songs the names that the engine looks for."""
+    names = {"breakdown": "bdown", "lastbtl3": "lastbt3"}  # Cave Story+ and CSE2 Enhanced
+    if edition == "nxengine":
+        names = {"fanfale2": "fanfale3", "fanfale3": "fanfale2"}
+    result = {}
+    for name, data in files.items():
+        folder, _, song = name.rpartition("/")
+        renamed = f"{folder}/{names.get(song[:-4], song[:-4])}.org" if song.endswith(".org") else name
+        if edition != "nxengine" and renamed in files:
+            renamed = name
+        result[renamed] = data
+    return result
 
 
 def load(game):
@@ -477,6 +492,7 @@ def main():
     game, here = pathlib.Path(sys.argv[1]), pathlib.Path(__file__).resolve().parent
     output = pathlib.Path(sys.argv[2]) if len(sys.argv) == 3 else here / "CAVE.DAT"
     files, edition = load(game)
+    files = rename_songs(files, edition)
     zip_name = f"cavestory-{edition}-dos.zip" if edition else "cavestory-dos.zip"
 
     songs = sum(name.endswith(".org") for name in files)
