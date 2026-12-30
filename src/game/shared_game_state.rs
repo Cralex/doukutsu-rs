@@ -357,7 +357,8 @@ impl SharedGameState {
             None => "data",
         };
 
-        #[cfg(not(target_os = "horizon"))]
+        // On DOS the packing tool has already extracted everything.
+        #[cfg(not(any(target_os = "horizon", target_os = "msdos")))]
         if let Some(vanilla_extractor) =
             VanillaExtractor::from(ctx, vanilla_ext_exe.to_string(), vanilla_ext_outdir.to_string())
         {

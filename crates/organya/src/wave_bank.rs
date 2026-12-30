@@ -40,7 +40,10 @@ impl SoundBank {
                     samples.push(sample)
                 }
                 Err(err) => {
-                    log::error!("Failed to read next sample: {}", err);
+                    // The file simply ends after the last sample.
+                    if err.kind() != io::ErrorKind::UnexpectedEof {
+                        log::error!("Failed to read next sample: {}", err);
+                    }
                     return Ok(SoundBank { wave100: wave100.into(), samples: samples.into() });
                 }
             }

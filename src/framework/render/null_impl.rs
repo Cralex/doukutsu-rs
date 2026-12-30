@@ -26,6 +26,11 @@ impl BackendRenderer for NullRenderer {
 
     fn clear(&mut self, _color: Color) {}
 
+    #[cfg(feature = "backend-dos")]
+    fn draw_sprites(&mut self, _corners: &[VertexData], _texture: &Box<dyn BackendTexture>) -> GameResult {
+        Ok(())
+    }
+
     fn present(&mut self) -> GameResult {
         Ok(())
     }

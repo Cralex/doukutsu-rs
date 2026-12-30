@@ -35,6 +35,7 @@ impl ClipboardContext {
         self.inner.borrow_mut().set_text(text);
     }
 
+    #[cfg(feature = "debug-ui")]
     pub(crate) fn imgui_adapter(&self) -> ImguiClipboardAdapter {
         ImguiClipboardAdapter { inner: self.inner.clone() }
     }
@@ -46,10 +47,12 @@ impl Default for ClipboardContext {
     }
 }
 
+#[cfg(feature = "debug-ui")]
 pub(crate) struct ImguiClipboardAdapter {
     inner: Rc<RefCell<dyn ClipboardBackend>>,
 }
 
+#[cfg(feature = "debug-ui")]
 impl imgui::ClipboardBackend for ImguiClipboardAdapter {
     fn get(&mut self) -> Option<String> {
         self.inner.borrow_mut().get_text()

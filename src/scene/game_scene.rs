@@ -28,6 +28,7 @@ use crate::framework::context::Context;
 use crate::framework::error::{map_err_to_break, GameResult};
 use crate::framework::graphics::draw_rect;
 use crate::framework::keyboard::ScanCode;
+#[cfg(feature = "debug-ui")]
 use crate::framework::ui::Components;
 use crate::framework::{filesystem, gamepad, graphics};
 use crate::game::caret::CaretType;
@@ -1578,6 +1579,7 @@ impl Scene for GameScene {
         Ok(())
     }
 
+    #[cfg(feature = "debug-ui")]
     fn imgui_draw(
         &mut self,
         components: &mut Components,

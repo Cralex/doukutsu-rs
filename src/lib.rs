@@ -20,6 +20,7 @@ pub mod game;
 mod graphics;
 mod i18n;
 mod input;
+#[cfg(feature = "debug-ui")]
 mod live_debugger;
 mod macros;
 mod menu;

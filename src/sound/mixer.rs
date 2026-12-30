@@ -90,6 +90,8 @@ impl DoukutsuMixer {
 
     pub fn mix(&mut self, data: &mut [f32]) {
         if !self.initialized {
+            // Takes seconds on the machines DOS runs on, so there each sound is made when it is first played.
+            #[cfg(not(target_os = "msdos"))]
             self.pixtone.create_samples();
             self.pixtone.mix(&mut self.pxt_buf, self.sample_rate);
             self.initialized = true;

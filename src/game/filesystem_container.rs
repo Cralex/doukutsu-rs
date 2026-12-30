@@ -23,7 +23,7 @@ impl FilesystemContainer {
     }
 
     pub fn mount_fs(&mut self, context: &mut Context) -> GameResult {
-        #[cfg(not(any(target_os = "android", target_os = "horizon")))]
+        #[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "msdos")))]
         let resource_dir = if let Ok(data_dir) = std::env::var("CAVESTORY_DATA_DIR") {
             PathBuf::from(data_dir)
         } else {
@@ -63,18 +63,18 @@ impl FilesystemContainer {
             resource_dir
         };
 
-        #[cfg(not(any(target_os = "android", target_os = "horizon")))]
+        #[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "msdos")))]
         log::info!("Resource directory: {:?}", resource_dir);
 
         log::info!("Initializing engine...");
 
-        #[cfg(not(any(target_os = "android", target_os = "horizon")))]
+        #[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "msdos")))]
         {
             mount_vfs(context, Box::new(PhysicalFS::new(&resource_dir, true)));
             self.game_path = resource_dir.clone();
         }
 
-        #[cfg(not(any(target_os = "android", target_os = "horizon")))]
+        #[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "msdos")))]
         let project_dirs = match directories::ProjectDirs::from("", "", "doukutsu-rs") {
             Some(dirs) => dirs,
             None => {
@@ -103,6 +103,13 @@ impl FilesystemContainer {
             self.user_path = user_path.clone();
             self.game_path = data_path.clone();
         }
+        #[cfg(target_os = "msdos")]
+        {
+            use crate::framework::vfs_dos::{DosUserFS, PackFS};
+
+            mount_vfs(context, Box::new(PackFS::open("CAVE.DAT")?));
+            mount_user_vfs(context, Box::new(DosUserFS));
+        }
         #[cfg(target_os = "horizon")]
         {
             let mut data_path = PathBuf::from("sdmc:/switch/doukutsu-rs/data");
@@ -124,7 +131,7 @@ impl FilesystemContainer {
             self.game_path = data_path.clone();
         }
 
-        #[cfg(not(any(target_os = "android", target_os = "horizon")))]
+        #[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "msdos")))]
         {
             let mut user_dir = resource_dir.clone();
             user_dir.pop();
@@ -191,8 +198,8 @@ impl FilesystemContainer {
     }
 
     fn open_directory(&self, path: PathBuf) -> GameResult {
-        #[cfg(target_os = "horizon")]
-        return Ok(()); // can't open directories on switch
+        #[cfg(any(target_os = "horizon", target_os = "msdos"))]
+        return Ok(()); // can't open directories on switch and DOS
 
         #[cfg(target_os = "android")]
         unsafe {
@@ -211,7 +218,7 @@ impl FilesystemContainer {
             return Ok(());
         }
 
-        #[cfg(not(any(target_os = "android", target_os = "horizon")))]
+        #[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "msdos")))]
         open::that(path).map_err(|e| {
             use crate::framework::error::GameError;
             GameError::FilesystemError(format!("Failed to open directory: {}", e))

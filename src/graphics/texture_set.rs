@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
 use image::RgbaImage;
@@ -481,14 +482,36 @@ impl SpriteBatch for CombinedBatch {
     }
 }
 
+/// FNV-1a. Textures are looked up by name dozens of times per frame, and the standard hasher is slow on 32-bit CPUs.
+pub struct NameHasher(u32);
+
+impl Default for NameHasher {
+    fn default() -> Self {
+        NameHasher(0x811C_9DC5)
+    }
+}
+
+impl Hasher for NameHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0 ^ *byte as u32).wrapping_mul(0x0100_0193);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        // The map uses the top bits as well.
+        self.0 as u64 * 0x1_0000_0001
+    }
+}
+
 pub struct TextureSet {
-    pub tex_map: HashMap<String, Box<dyn SpriteBatch>>,
+    pub tex_map: HashMap<String, Box<dyn SpriteBatch>, BuildHasherDefault<NameHasher>>,
     dummy_batch: Box<dyn SpriteBatch>,
 }
 
 impl TextureSet {
     pub fn new() -> TextureSet {
-        TextureSet { tex_map: HashMap::new(), dummy_batch: Box::new(DummyBatch) }
+        TextureSet { tex_map: HashMap::default(), dummy_batch: Box::new(DummyBatch) }
     }
 
     pub fn unload_all(&mut self) {

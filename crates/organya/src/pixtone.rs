@@ -208,6 +208,13 @@ impl PixTonePlayback {
         }
     }
 
+    /// Makes the sound if `create_samples` hasn't been called.
+    fn prepare(&mut self, id: u8) {
+        if !self.samples.contains_key(&id) {
+            self.samples.insert(id, self.table[id as usize].synth());
+        }
+    }
+
     pub fn set_sample_parameters(&mut self, id: u8, params: PixToneParameters) {
         self.table[id as usize] = params;
         self.samples.insert(id, params.synth());
@@ -218,6 +225,7 @@ impl PixTonePlayback {
     }
 
     pub fn play_sfx(&mut self, id: u8) {
+        self.prepare(id);
         for state in &mut self.playback_state {
             if state.id == id && state.tag == 0 {
                 state.pos = 0.0;
@@ -230,6 +238,7 @@ impl PixTonePlayback {
     }
 
     pub fn loop_sfx(&mut self, id: u8) {
+        self.prepare(id);
         for state in &mut self.playback_state {
             if state.id == id && state.tag == 0 {
                 state.looping = true;
@@ -241,6 +250,7 @@ impl PixTonePlayback {
     }
 
     pub fn loop_sfx_freq(&mut self, id: u8, freq: f32) {
+        self.prepare(id);
         for state in &mut self.playback_state {
             if state.id == id && state.tag == 0 {
                 state.looping = true;
@@ -258,6 +268,7 @@ impl PixTonePlayback {
     }
 
     pub fn play_concurrent(&mut self, id: u8, tag: u32) {
+        self.prepare(id);
         self.playback_state.push(PlaybackState { id, pos: 0.0, tag, looping: false, freq: 1.0 });
     }
 
@@ -273,6 +284,24 @@ impl PixTonePlayback {
 
                 if sample.is_empty() {
                     return true;
+                }
+
+                // Without resampling, the interpolation below returns the samples unchanged.
+                if delta * state.freq == 1.0 && state.pos.fract() == 0.0 {
+                    let mut pos = state.pos as usize;
+                    for result in dst.iter_mut() {
+                        if pos >= sample.len() {
+                            if !state.looping {
+                                return true;
+                            }
+                            pos = 0;
+                        }
+                        let mixed = ((*result ^ 0x8000) as i16).saturating_add(sample[pos]);
+                        *result = mixed as u16 ^ 0x8000;
+                        pos += 1;
+                    }
+                    state.pos = pos as f32;
+                    return false;
                 }
 
                 for result in dst.iter_mut() {

@@ -102,6 +102,14 @@ impl SpriteBatch {
         tex_scale_y: f32,
         color: (u8, u8, u8, u8),
     ) {
+        // The software renderer only needs two corners, and texture coordinates in texels.
+        #[cfg(feature = "backend-dos")]
+        self.vertices.extend_from_slice(&[
+            VertexData { position: (dest.left, dest.top), uv: (src.left, src.top), color },
+            VertexData { position: (dest.right, dest.bottom), uv: (src.right, src.bottom), color },
+        ]);
+
+        #[cfg(not(feature = "backend-dos"))]
         let vertices = [
             VertexData {
                 position: (dest.left, dest.bottom),
@@ -134,6 +142,7 @@ impl SpriteBatch {
                 color,
             },
         ];
+        #[cfg(not(feature = "backend-dos"))]
         self.vertices.extend_from_slice(&vertices);
     }
 
@@ -151,6 +160,9 @@ impl SpriteBatch {
                 "Rendering backend hasn't been initialized yet.".to_string(),
             )
         })?;
+
+        #[cfg(feature = "backend-dos")]
+        return renderer.draw_sprites(&self.vertices, &self.texture);
 
         // Grow VB if needed
         if self.vertices.len() > self.vb_capacity {

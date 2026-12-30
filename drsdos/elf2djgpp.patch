@@ -1,0 +1,39 @@
+diff --git a/src/coff_go32.rs b/src/coff_go32.rs
+index 76a75de..d5ce233 100644
+--- a/src/coff_go32.rs
++++ b/src/coff_go32.rs
+@@ -268,20 +268,24 @@ impl Coff {
+                 panic!("Unexpected compression header for section {name:?}");
+             }
+ 
+-            // Fix the data for relative relocations.
+-            // In our clang ELF binaries, the target operand points to its *own address* relative
+-            // to the section start.
+-            // But in our DJGPP binaries, the target operand points to the section start.
+-            // So for relocation to work properly, we need to fix all those addresses to point to
+-            // the section start.
++            // Both formats keep the addend in the section data, but they count it differently.
++            // For a symbol defined in this object, the COFF linker subtracts the symbol's value
++            // before adding its final address, so the value has to be part of the stored addend.
++            // Relative operands count from the section start in COFF, not from the operand.
+             let mut copy_ofs: usize = 0;
+             for reloc in &section.relocations {
++                let start = reloc.address as usize;
++                let symbol = reloc.symbol.borrow();
++                let mut addend = i32::from_le_bytes(data[start..start + 4].try_into().unwrap());
++                if let CoffSectionNumber::Index(_) = symbol.section_number {
++                    addend = addend.wrapping_add(symbol.value as i32);
++                }
+                 if reloc.relocation_type == CoffRelocationType::Relative {
+-                    writer.write_bytes(&data[copy_ofs..reloc.address as usize])?;
+-                    copy_ofs = reloc.address as usize + 4;
+-                    let rel_to_start = -(copy_ofs as i32);
+-                    writer.write_i32(rel_to_start)?;
++                    addend = addend.wrapping_sub(start as i32);
+                 }
++                writer.write_bytes(&data[copy_ofs..start])?;
++                writer.write_i32(addend)?;
++                copy_ofs = start + 4;
+             }
+             writer.write_bytes(&data[copy_ofs..])?;
+ 

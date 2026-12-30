@@ -248,6 +248,11 @@ impl WaterRenderer {
         frame: &Frame,
         layer: WaterLayer,
     ) -> GameResult<()> {
+        // Compositing an empty full-screen layer is a waste on slow machines.
+        if self.water_surfaces.is_empty() && self.depth_regions.is_empty() && self.core_water.is_none() {
+            return Ok(());
+        }
+
         graphics::set_render_target(ctx, state.lightmap_canvas.as_ref().map(|c| c.texture_ref()))?;
         graphics::clear(ctx, Color::from_rgba(0, 0, 0, 0));
         graphics::set_blend_mode(ctx, BlendMode::None)?;

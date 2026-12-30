@@ -3,7 +3,6 @@ use std::cell::RefMut;
 use std::pin::Pin;
 use std::rc::Rc;
 
-use imgui::DrawData;
 use serde::{Deserialize, Serialize};
 
 use super::clipboard::ClipboardContext;
@@ -297,6 +296,10 @@ pub trait BackendRenderer {
 
     fn set_clip_rect(&mut self, rect: Option<Rect>) -> GameResult;
 
+    /// Draws sprites given as pairs of corners, with texture coordinates in texels.
+    #[cfg(feature = "backend-dos")]
+    fn draw_sprites(&mut self, corners: &[VertexData], texture: &Box<dyn BackendTexture>) -> GameResult;
+
     fn draw_triangles(
         &mut self,
         vertices: &[VertexData],
@@ -463,6 +466,11 @@ pub fn init_backend(headless: bool, window_params: WindowParams) -> GameResult<B
     #[cfg(all(feature = "backend-horizon"))]
     {
         return super::backend_horizon::HorizonBackend::new();
+    }
+
+    #[cfg(feature = "backend-dos")]
+    {
+        return super::backend_dos::DosBackend::new();
     }
 
     #[cfg(all(feature = "backend-glutin"))]

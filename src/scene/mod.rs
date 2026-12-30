@@ -1,6 +1,7 @@
 use crate::framework::context::Context;
 use crate::framework::error::GameResult;
 use crate::framework::keyboard::ScanCode;
+#[cfg(feature = "debug-ui")]
 use crate::framework::ui::Components;
 use crate::game::shared_game_state::SharedGameState;
 
@@ -35,6 +36,7 @@ pub trait Scene: downcast::Any {
         Ok(())
     }
 
+    #[cfg(feature = "debug-ui")]
     /// Independent draw meant for debug overlay, that lets you mutate the game state.
     fn imgui_draw(
         &mut self,

@@ -22,6 +22,7 @@ pub enum MouseButton {
 }
 
 impl MouseButton {
+    #[cfg(feature = "debug-ui")]
     fn to_imgui(self) -> imgui::MouseButton {
         match self {
             MouseButton::Left => imgui::MouseButton::Left,
@@ -34,6 +35,7 @@ impl MouseButton {
 }
 
 /// Internal buffered imgui events. Drained into `imgui::Io` by `UI::draw`.
+#[cfg(feature = "debug-ui")]
 enum ImguiInputEvent {
     Key(imgui::Key, bool),
     Char(char),
@@ -51,6 +53,7 @@ pub struct InputContext {
     /// Mirrored from `imgui::Io::want_capture_mouse`.
     pub want_capture_mouse: bool,
 
+    #[cfg(feature = "debug-ui")]
     pending_imgui_events: Vec<ImguiInputEvent>,
     text_input_active: bool,
     text_input_applied: bool,
@@ -62,6 +65,7 @@ impl InputContext {
             mouse_position: (0.0, 0.0),
             want_capture_keyboard: false,
             want_capture_mouse: false,
+            #[cfg(feature = "debug-ui")]
             pending_imgui_events: Vec::new(),
             text_input_active: false,
             text_input_applied: false,
@@ -74,6 +78,7 @@ impl InputContext {
     /// behaviour should check `want_capture_keyboard` separately.
     pub fn on_key(&mut self, kb: &mut KeyboardContext, scan: ScanCode, pressed: bool) {
         kb.set_key(scan, pressed);
+        #[cfg(feature = "debug-ui")]
         if let Some(key) = scancode_to_imgui_key(scan) {
             self.pending_imgui_events.push(ImguiInputEvent::Key(key, pressed));
         }
@@ -82,6 +87,7 @@ impl InputContext {
     /// Route UTF-8 text input (e.g. SDL2 `TextInput` events) to imgui.
     pub fn on_text(&mut self, s: &str) {
         for ch in s.chars() {
+            #[cfg(feature = "debug-ui")]
             self.pending_imgui_events.push(ImguiInputEvent::Char(ch));
         }
     }
@@ -89,14 +95,17 @@ impl InputContext {
     /// Update mouse cursor position in logical (canvas) coordinates.
     pub fn on_mouse_move(&mut self, x: f32, y: f32) {
         self.mouse_position = (x, y);
+        #[cfg(feature = "debug-ui")]
         self.pending_imgui_events.push(ImguiInputEvent::MousePos(x, y));
     }
 
     pub fn on_mouse_button(&mut self, button: MouseButton, pressed: bool) {
+        #[cfg(feature = "debug-ui")]
         self.pending_imgui_events.push(ImguiInputEvent::MouseButton(button.to_imgui(), pressed));
     }
 
     pub fn on_mouse_wheel(&mut self, dx: f32, dy: f32) {
+        #[cfg(feature = "debug-ui")]
         self.pending_imgui_events.push(ImguiInputEvent::MouseWheel(dx, dy));
     }
 
@@ -109,7 +118,9 @@ impl InputContext {
             return;
         }
         self.mouse_position = (overlay_x, overlay_y);
+        #[cfg(feature = "debug-ui")]
         self.pending_imgui_events.push(ImguiInputEvent::MousePos(overlay_x, overlay_y));
+        #[cfg(feature = "debug-ui")]
         self.pending_imgui_events.push(ImguiInputEvent::MouseButton(imgui::MouseButton::Left, true));
     }
 
@@ -119,6 +130,7 @@ impl InputContext {
             return;
         }
         self.mouse_position = (overlay_x, overlay_y);
+        #[cfg(feature = "debug-ui")]
         self.pending_imgui_events.push(ImguiInputEvent::MousePos(overlay_x, overlay_y));
     }
 
@@ -128,9 +140,11 @@ impl InputContext {
         if !last_finger {
             return;
         }
+        #[cfg(feature = "debug-ui")]
         self.pending_imgui_events.push(ImguiInputEvent::MouseButton(imgui::MouseButton::Left, false));
     }
 
+    #[cfg(feature = "debug-ui")]
     /// Drain the buffered event queue into imgui's IO. Called from `UI::draw`
     /// before `imgui.new_frame()`.
     pub(crate) fn drain_to_imgui(&mut self, io: &mut imgui::Io) {
@@ -175,6 +189,7 @@ impl Default for InputContext {
 /// imgui doesn't track (media keys, Sleep/Wake, OS-specific extras) return
 /// `None`. The `match` is exhaustive on purpose - adding a `ScanCode` variant
 /// is a compile error until it's mapped (or explicitly ignored here).
+#[cfg(feature = "debug-ui")]
 fn scancode_to_imgui_key(s: ScanCode) -> Option<imgui::Key> {
     use imgui::Key as K;
     Some(match s {
@@ -355,7 +370,7 @@ fn scancode_to_imgui_key(s: ScanCode) -> Option<imgui::Key> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "debug-ui"))]
 mod tests {
     use super::*;
 

@@ -102,9 +102,10 @@ impl BuiltinFS {
                     FSNode::File("builtin_font.fnt", include_bytes!("builtin/builtin_font.fnt")),
                     FSNode::File("builtin_font_0.png", include_bytes!("builtin/builtin_font_0.png")),
                     FSNode::File("builtin_font_1.png", include_bytes!("builtin/builtin_font_1.png")),
+                    #[cfg(not(target_os = "msdos"))]
                     FSNode::File("gamecontrollerdb.txt", include_bytes!("builtin/gamecontrollerdb.txt")),
 
-                    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android", target_os = "horizon")))]
+                    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android", target_os = "horizon", target_os = "msdos")))]
                     FSNode::File("icon.bmp", include_bytes!("../../res/crabsue-icon.bmp")),
                     FSNode::File(
                         "organya-wavetable-doukutsu.bin",

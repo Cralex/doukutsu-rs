@@ -12,6 +12,7 @@ use scripting::tsc::text_script::ScriptMode;
 use crate::components::pacing_graph::PacingGraph;
 use crate::framework::backend::{BackendCallbacks, WindowDisplay, WindowParams};
 use crate::framework::context::Context;
+use crate::framework::dos_profile::{Part, Scope};
 use crate::framework::error::GameResult;
 use crate::framework::frame_pacer::FramePacer;
 use crate::framework::graphics::{self, SwapMode};
@@ -211,6 +212,7 @@ impl Game {
                 self.loops = loops;
 
                 if loops != 0 {
+                    let _scope = Scope::new(Part::Tick);
                     if let Some(scene) = self.scene.get_mut() {
                         let state_ref = self.state.get_mut();
                         scene.draw_tick(state_ref)?;
@@ -439,6 +441,7 @@ impl BackendCallbacks for Game {
 // some messages during init, but the default logger cannot be replaced with another
 // one or deinited(so we can't create the console-only logger and replace it by the
 // console&file logger after FilesystemContainer has been initialized)
+#[cfg(not(target_os = "msdos"))]
 fn get_logs_dir() -> GameResult<PathBuf> {
     let mut logs_dir: PathBuf;
 
@@ -453,7 +456,7 @@ fn get_logs_dir() -> GameResult<PathBuf> {
         logs_dir = PathBuf::from("sdmc:/switch/doukutsu-rs");
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "horizon")))]
+    #[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "msdos")))]
     {
         let project_dirs = match directories::ProjectDirs::from("", "", "doukutsu-rs") {
             Some(dirs) => dirs,
@@ -473,6 +476,7 @@ fn get_logs_dir() -> GameResult<PathBuf> {
     Ok(logs_dir)
 }
 
+#[cfg(not(target_os = "msdos"))]
 fn init_logger(options: &LaunchOptions) -> GameResult {
     let logs_dir = get_logs_dir()?;
     let _ = std::fs::create_dir_all(&logs_dir);
@@ -517,6 +521,8 @@ fn panic_hook(info: &PanicHookInfo<'_>) {
 }
 
 pub fn init(mut options: LaunchOptions) -> GameResult {
+    // The DOS launcher installs its own logger.
+    #[cfg(not(target_os = "msdos"))]
     let _ = init_logger(&options);
     std::panic::set_hook(Box::new(panic_hook));
 

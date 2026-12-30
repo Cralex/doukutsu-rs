@@ -5,6 +5,9 @@ pub mod backend;
 pub mod backend_glutin;
 #[cfg(feature = "backend-horizon")]
 pub mod backend_horizon;
+#[cfg(feature = "backend-dos")]
+pub mod backend_dos;
+pub mod dos_profile;
 pub mod backend_null;
 #[cfg(feature = "backend-sdl")]
 pub mod backend_sdl2;
@@ -19,7 +22,13 @@ pub mod input;
 pub mod keyboard;
 pub mod render;
 pub mod sound;
+#[cfg(feature = "debug-ui")]
+pub mod ui;
+#[cfg(not(feature = "debug-ui"))]
+#[path = "ui_stub.rs"]
 pub mod ui;
 pub mod util;
 pub mod vfs;
+#[cfg(feature = "backend-dos")]
+pub mod vfs_dos;
 pub mod viewport;

@@ -82,11 +82,14 @@ pub(crate) struct SavedState {
 }
 
 pub mod effect;
+#[cfg(feature = "debug-ui")]
 pub mod imgui_renderer;
 pub mod sprite_batch;
 pub mod vertex;
 
 pub mod null_impl;
+#[cfg(feature = "backend-dos")]
+pub mod soft_impl;
 
 #[cfg(feature = "render-opengl")]
 pub mod opengl_impl;

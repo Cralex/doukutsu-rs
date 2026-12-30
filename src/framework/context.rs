@@ -13,6 +13,7 @@ use super::gamepad::GamepadContext;
 use super::graphics::SwapMode;
 use super::input::InputContext;
 use super::keyboard::KeyboardContext;
+#[cfg(feature = "debug-ui")]
 use super::ui::init_imgui;
 use super::viewport::Viewport;
 use crate::game::Game;
@@ -24,6 +25,7 @@ pub struct Context {
     pub window: WindowParams,
     pub flags: BackendFlag,
     pub preferred_renderer: Option<String>,
+    #[cfg(feature = "debug-ui")]
     pub(crate) imgui: Rc<RefCell<imgui::Context>>,
     pub(crate) filesystem: Filesystem,
     pub(crate) renderer: Option<Box<dyn BackendRenderer>>,
@@ -46,6 +48,7 @@ impl Context {
             window: WindowParams::default(),
             flags: BackendFlag::new(),
             preferred_renderer: None,
+            #[cfg(feature = "debug-ui")]
             imgui: init_imgui(),
             filesystem: Filesystem::new(),
             renderer: None,
@@ -73,6 +76,7 @@ impl Context {
         if let Some(backend_clipboard) = event_loop.create_clipboard() {
             self.clipboard = backend_clipboard;
         }
+        #[cfg(feature = "debug-ui")]
         {
             let adapter = self.clipboard.imgui_adapter();
             self.imgui.borrow_mut().set_clipboard_backend(adapter);

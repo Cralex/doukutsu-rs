@@ -151,7 +151,11 @@ fn default_window_mode() -> WindowMode {
 
 #[inline(always)]
 fn default_interpolation() -> InterpolationMode {
-    InterpolationMode::Linear
+    if cfg!(target_os = "msdos") {
+        InterpolationMode::Nearest
+    } else {
+        InterpolationMode::Linear
+    }
 }
 
 #[inline(always)]
@@ -171,7 +175,11 @@ fn default_locale() -> String {
 
 #[inline(always)]
 fn default_vsync() -> VSyncMode {
-    VSyncMode::VSync
+    if cfg!(target_os = "msdos") {
+        VSyncMode::Uncapped
+    } else {
+        VSyncMode::VSync
+    }
 }
 
 #[inline(always)]
@@ -512,8 +520,9 @@ impl Default for Settings {
             original_textures: false,
             shader_effects: false,
             light_cone: true,
-            subpixel_coords: true,
-            motion_interpolation: true,
+            // Neither is visible at 320x240 with one drawn frame per tick.
+            subpixel_coords: cfg!(not(target_os = "msdos")),
+            motion_interpolation: cfg!(not(target_os = "msdos")),
             touch_controls: cfg!(target_os = "android"),
             display_touch_controls: true,
             soundtrack: "Organya".to_string(),
@@ -521,7 +530,7 @@ impl Default for Settings {
             sfx_volume: 1.0,
             timing_mode: default_timing(),
             pause_on_focus_loss: default_pause_on_focus_loss(),
-            organya_interpolation: InterpolationMode::Linear,
+            organya_interpolation: default_interpolation(),
             player1_controller_type: default_p1_controller_type(),
             player2_controller_type: default_p2_controller_type(),
             player1_key_map: p1_default_keymap(),
@@ -540,7 +549,7 @@ impl Default for Settings {
             pacing_debug: false,
             locale: default_locale(),
             window_mode: WindowMode::Windowed,
-            vsync_mode: VSyncMode::VSync,
+            vsync_mode: default_vsync(),
             screen_shake_intensity: ScreenShakeIntensity::Full,
             debug_mode: false,
             noclip: false,

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::fir::FIR;
 use crate::fir::FIR_STEP;
-use crate::organya::{Song as Organya, Version};
+use crate::organya::{Note, Song as Organya, Version};
 use crate::stuff::*;
 use crate::wav::*;
 use crate::wave_bank::SoundBank;
@@ -104,7 +104,12 @@ impl OrgPlaybackEngine {
         self.play_pos = state.play_pos;
     }
 
-    pub fn start_song(&mut self, song: Organya, samples: &SoundBank) {
+    pub fn start_song(&mut self, mut song: Organya, samples: &SoundBank) {
+        // Notes are looked up by binary search. They normally are in order already.
+        for track in &mut song.tracks {
+            track.notes.sort_by_key(|n| n.pos);
+        }
+
         for i in 0..8 {
             let sound_index = song.tracks[i].inst.inst as usize;
             let sound = samples.get_wave(sound_index).iter().map(|&x| x ^ 128).collect();
@@ -164,7 +169,7 @@ impl OrgPlaybackEngine {
 
     fn update_play_state(&mut self) {
         for track in 0..8 {
-            if let Some(note) = self.song.tracks[track].notes.iter().find(|x| x.pos == self.play_pos) {
+            if let Some(note) = find_note(&self.song.tracks[track].notes, self.play_pos) {
                 // New note
                 if note.key != 255 {
                     if self.keys[track] == 255 {
@@ -271,11 +276,9 @@ impl OrgPlaybackEngine {
         for i in 8..16 {
             let j = i + 120;
 
-            let notes = &self.song.tracks[i].notes;
-
             // start a new note
             // note (hah) that drums are unaffected by length and pi values. This is the only case we have to handle.
-            if let Some(note) = notes.iter().find(|x| x.pos == self.play_pos) {
+            if let Some(note) = find_note(&self.song.tracks[i].notes, self.play_pos) {
                 // FIXME: Add constants for dummy values
                 if note.key != 255 {
                     let freq = org_key_to_drum_freq(note.key);
@@ -298,6 +301,62 @@ impl OrgPlaybackEngine {
     }
 
     pub fn render_to(&mut self, buf: &mut [u16]) -> usize {
+        if self.interpolation == InterpolationMode::Nearest
+            && self.track_buffers.iter().all(|b| b.sample.format.channels == 1)
+        {
+            self.render_nearest(buf)
+        } else {
+            self.render_interpolated(buf)
+        }
+    }
+
+    /// Integer mixer for slow machines. Works through whole runs of samples per voice.
+    fn render_nearest(&mut self, buf: &mut [u16]) -> usize {
+        const BLOCK: usize = 256;
+        let mut mix = [0i32; BLOCK * 2];
+        let frames = buf.len() / 2;
+        let mut done = 0;
+
+        while done < frames {
+            if self.frames_this_tick == 0 {
+                self.update_play_state()
+            }
+
+            let tick_left = self.frames_per_tick.saturating_sub(self.frames_this_tick).max(1);
+            let count = min(min(frames - done, tick_left), BLOCK);
+            let mix = &mut mix[..count * 2];
+            mix.fill(0);
+            for voice in self.track_buffers.iter_mut().filter(|b| b.playing) {
+                voice.mix_nearest(mix, self.output_format.sample_rate);
+            }
+            for (out, mixed) in buf[done * 2..].iter_mut().zip(mix.iter()) {
+                let sum = (*out ^ 0x8000) as i16 as i32 + (mixed >> MIX_FRAC_BITS);
+                *out = sum.clamp(-32768, 32767) as u16 ^ 0x8000;
+            }
+            done += count;
+
+            self.frames_this_tick += count;
+            if self.frames_this_tick == self.frames_per_tick {
+                self.play_pos += 1;
+
+                if self.play_pos == self.song.time.loop_range.end {
+                    self.play_pos = self.song.time.loop_range.start;
+
+                    if self.loops == 0 {
+                        return done * 2;
+                    }
+
+                    self.loops -= 1;
+                }
+
+                self.frames_this_tick = 0;
+            }
+        }
+
+        buf.len()
+    }
+
+    fn render_interpolated(&mut self, buf: &mut [u16]) -> usize {
         let mut i = 0;
         let mut iter = buf.iter_mut();
 
@@ -569,7 +628,7 @@ impl OrgPlaybackEngine {
                             } else {
                                 buf.position = 0.0;
                                 buf.playing = false;
-                                break;
+                                continue;
                             }
                         }
 
@@ -606,6 +665,14 @@ impl OrgPlaybackEngine {
         buf.len()
     }
 }
+
+/// Finds the first note at a position. The notes have to be in order.
+fn find_note(notes: &[Note], pos: i32) -> Option<&Note> {
+    notes.get(notes.partition_point(|n| n.pos < pos)).filter(|n| n.pos == pos)
+}
+
+/// Extra precision of the integer mixer's sums, below the 16-bit output.
+const MIX_FRAC_BITS: u32 = 6;
 
 #[inline(always)]
 pub fn centibel_to_scale(a: i32) -> f32 {
@@ -749,11 +816,180 @@ impl RenderBuffer {
         };
     }
 
+    /// Adds this voice to interleaved stereo sums. Only for mono samples.
+    fn mix_nearest(&mut self, mut out: &mut [i32], rate: u32) {
+        /// Volume changes are applied in steps of this many frames.
+        const RAMP: usize = 8;
+
+        while !out.is_empty() && self.playing {
+            let mut count = out.len() / 2;
+            let mut release = 1.0;
+            let steady = (self.vol_cent_target - self.vol_cent).abs() < 0.0005;
+            if self.release_len > 0 || !steady {
+                count = min(count, RAMP);
+                if self.release_len > 0 {
+                    if self.release_timer == 0 {
+                        // The voice is silent now, but still moves on by one frame.
+                        self.mix_run(&mut out[..2], rate, (0, 0));
+                        self.release_len = 0;
+                        self.looping = false;
+                        self.playing = false;
+                        return;
+                    }
+                    count = min(count, self.release_timer as usize);
+                    release = self.release_timer as f32 / self.release_len as f32;
+                    self.release_timer -= count as u16;
+                }
+                self.vol_cent += (self.vol_cent_target - self.vol_cent) * (1.0 - 0.9f32.powi(count as i32));
+            }
+
+            let gain = self.vol_cent * release * 16384.0;
+            let gains = ((gain * self.pan_cent.0) as i32, (gain * self.pan_cent.1) as i32);
+            let (now, later) = std::mem::take(&mut out).split_at_mut(count * 2);
+            self.mix_run(now, rate, gains);
+            out = later;
+        }
+    }
+
+    fn mix_run(&mut self, mut out: &mut [i32], rate: u32, (gain_l, gain_r): (i32, i32)) {
+        let step = (((self.frequency as u64) << 16) / rate as u64) as u32;
+        let wide = self.sample.format.bit_depth == 16;
+
+        if self.looping && self.nloops == -1 && !wide && self.len.is_power_of_two() && self.len <= 0x10000 {
+            // Melody voices: the wave repeats, so the position just wraps around.
+            let wave = &self.sample.data[self.base_pos..self.base_pos + self.len];
+            let mut pos = (self.position * 65536.0) as u64 as u32;
+            for frame in out.chunks_exact_mut(2) {
+                let s = (wave[(pos >> 16) as usize & (wave.len() - 1)] ^ 0x80) as i8 as i32;
+                frame[0] += s * gain_l;
+                frame[1] += s * gain_r;
+                pos = pos.wrapping_add(step);
+            }
+            // Not taken from `pos`, whose rounding would add up over a song.
+            let frames = (out.len() / 2) as f64;
+            self.position = (self.position + frames * self.frequency as f64 / rate as f64) % self.len as f64;
+            return;
+        }
+
+        while !out.is_empty() {
+            let start = self.position as usize;
+            if start >= self.len {
+                self.playing = false;
+                return;
+            }
+            let mut frac = ((self.position - start as f64) * 65536.0) as u32;
+            let to_end = (((self.len - start) as u64) << 16) - frac as u64;
+            let count = min((out.len() / 2) as u64, to_end.div_ceil(step.max(1) as u64)) as usize;
+            let (now, later) = std::mem::take(&mut out).split_at_mut(count * 2);
+            out = later;
+
+            let first = self.base_pos + start;
+            let end = self.base_pos + self.len;
+            if wide {
+                let (wave, _) = self.sample.data[first * 2..end * 2].as_chunks::<2>();
+                for frame in now.chunks_exact_mut(2) {
+                    let s = i16::from_le_bytes(wave[(frac >> 16) as usize]) as i32;
+                    frame[0] += (s * gain_l) >> 8;
+                    frame[1] += (s * gain_r) >> 8;
+                    frac += step;
+                }
+            } else {
+                let wave = &self.sample.data[first..end];
+                for frame in now.chunks_exact_mut(2) {
+                    let s = (wave[(frac >> 16) as usize] ^ 0x80) as i8 as i32;
+                    frame[0] += s * gain_l;
+                    frame[1] += s * gain_r;
+                    frac += step;
+                }
+            }
+
+            self.position = start as f64 + frac as f64 / 65536.0;
+            if self.position as usize >= self.len {
+                if self.looping && self.nloops != 1 {
+                    self.position %= self.len as f64;
+                    if self.nloops != -1 {
+                        self.nloops -= 1;
+                    }
+                } else {
+                    self.position = 0.0;
+                    self.playing = false;
+                    return;
+                }
+            }
+        }
+    }
+
     #[inline]
     #[allow(unused)]
     pub fn set_position(&mut self, position: u32) {
         // assert!(position < self.sample.data.len() as u32 / self.sample.format.bit_depth as u32);
 
         self.position = position as f64;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::organya::{Instrument, LoopRange, Timing};
+
+    fn bank() -> SoundBank {
+        let data = include_bytes!("../../../src/data/builtin/organya-wavetable-doukutsu.bin");
+        SoundBank::load_from(&data[..]).unwrap()
+    }
+
+    /// Melody, repeated notes, short "pi" notes, volume and pan changes, and drums.
+    fn song() -> Organya {
+        let mut song = Organya::empty();
+        song.time = Timing { wait: 10, loop_range: LoopRange { start: 0, end: 128 } };
+        for (t, track) in song.tracks.iter_mut().enumerate() {
+            track.inst = Instrument { freq: 1000 + t as u16 * 3, inst: t as u8 * 9, pipi: (t == 3) as u8, notes: 0 };
+            let every = 5 + t as i32 * 3;
+            track.notes = (0..128 / every)
+                .map(|i| Note {
+                    pos: i * every,
+                    key: if i % 5 == 4 { 255 } else { (20 + t as i32 * 4 + (i / 2 * 5) % 24) as u8 },
+                    len: 4 + (i % 3) as u8 * 3,
+                    vol: 120 + (i * 29 % 100) as u8,
+                    pan: (i * 5 % 13) as u8,
+                })
+                .collect();
+        }
+        song
+    }
+
+    #[test]
+    fn integer_mixer_matches_reference() {
+        let bank = bank();
+        for rate in [11025, 22050, 44100] {
+            let make = || {
+                let mut engine = OrgPlaybackEngine::new();
+                engine.set_sample_rate(rate);
+                engine.interpolation = InterpolationMode::Nearest;
+                engine.loops = 2;
+                engine.start_song(song(), &bank);
+                engine
+            };
+            let (mut fast, mut reference) = (make(), make());
+            let (mut signal, mut error) = (0f64, 0f64);
+            loop {
+                // An odd size, so that blocks and ticks don't line up.
+                let (mut a, mut b) = (vec![0x8000u16; 442], vec![0x8000u16; 442]);
+                let (n, m) = (fast.render_nearest(&mut a), reference.render_interpolated(&mut b));
+                assert_eq!(n, m);
+                for (a, b) in a.iter().zip(&b) {
+                    let (a, b) = ((a ^ 0x8000) as i16 as f64, (b ^ 0x8000) as i16 as f64);
+                    signal += b * b;
+                    error += (a - b) * (a - b);
+                }
+                if n < a.len() {
+                    break;
+                }
+            }
+            let ratio = 10.0 * (signal / error).log10();
+            println!("{rate} Hz: difference is {ratio:.1} dB below the signal");
+            assert!(signal > 1e9);
+            assert!(ratio > 20.0, "{ratio}");
+        }
     }
 }

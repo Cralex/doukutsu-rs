@@ -3,8 +3,6 @@ use std::cell::{RefCell, RefMut};
 use std::mem;
 use std::pin::Pin;
 
-use imgui::{DrawData, TextureId, Ui};
-
 use crate::common::{Color, Rect};
 use crate::framework::backend::{
     Backend, BackendCallbacks, BackendEventLoop, BackendRenderer, BackendShader, BackendTexture,
