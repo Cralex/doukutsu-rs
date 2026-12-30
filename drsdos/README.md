@@ -5,34 +5,58 @@ player in mind. It needs a Pentium, 16 MB of memory and a video card with VESA 2
 
 Data from other Cave Story+ versions and `.ogg` music don't work yet.
 
+## Playing
+
+You don't need to build anything. You need Python 3.8 or newer, and your own copy of the game files.
+
+1. Download `doukutsu-rs-dos.zip` from the [releases](https://github.com/Cralex/doukutsu-rs/releases) and unpack it.
+2. Get the game files, in one of these ways:
+   - **Freeware:** download the
+     [English version](https://www.cavestory.one/download/cave-story.php) and unpack it. You need the folder that
+     contains `Doukutsu.exe` and `data`.
+   - **WiiWare:** unpack your WAD with [WiiPy](https://github.com/NinjaCheetah/WiiPy/releases):
+     `wiipy wad unpack "Cave Story.wad" wiiware`. You need the folder this makes, with the `.app` files.
+3. In a terminal, in the folder from step 1, run the packer with the folder from step 2:
+
+   ```sh
+   python3 pack.py path/to/CaveStory
+   ```
+
+   On Windows, use `py` instead of `python3`.
+
+This makes two things:
+
+- `cavestory-dos.zip` or `cavestory-wiiware-dos.zip`, for [webRcade](#webrcade) or DOSBox Pure.
+- `CAVE.DAT`. To play in DOSBox or on a real computer, copy it to one folder with `CAVE.EXE` and `CWSDPMI.EXE`, and
+  start `CAVE.EXE`.
+
+In DOSBox, set `cputype=pentium` and about `cycles=fixed 77000`. If the game doesn't start or sounds wrong, look in
+`DRS.LOG` next to the program.
+
+The game files are copyrighted, so please don't share the zip or `CAVE.DAT`.
+
+### About the WiiWare version
+
+The DOS version uses its original-size art, because the screen is 320x240 and the double-size art takes three times as
+long to draw. Where an extra mode changed the double-size art only, `pack.py` shrinks the changed parts. The music is
+Organya. Curly Story, Boss Attack and Sanctuary Time Attack are under "Challenges" on the title screen.
+
 ## Building
 
-On macOS or Linux, with `python3`, `curl`, `git`, `zip` and `unzip`:
+This works on macOS and should work on 64-bit Linux, or Windows through WSL. You need `python3`, `curl`, `git`, `zip`,
+`unzip`, `perl` and a C compiler (Xcode's command line tools, or `build-essential`), and about 2 GB of space.
 
 ```sh
+git clone -b dos-port https://github.com/Cralex/doukutsu-rs
+cd doukutsu-rs/drsdos
 ./setup.sh                      # once: downloads the compilers into .toolchain
-./build.sh                      # makes build/CAVE.EXE
-./package.sh ~/Games/CaveStory  # adds the game data and makes build/cavestory-dos.zip
+./build.sh                      # makes build/CAVE.EXE, takes a few minutes the first time
+./package.sh ~/Games/CaveStory  # adds the game files and makes the zip to play
 ```
 
-`package.sh` takes the folder that contains `Doukutsu.exe` and `data`, or the unpacked files of the WiiWare version (see
-below). The game data is copyrighted, so neither it nor the zip belongs in this repository.
-
-## WiiWare version
-
-`package.sh` recognizes this folder layout and makes `build/cavestory-wiiware-dos.zip`:
-
-| Folder | Contents |
-| --- | --- |
-| `base` | The game: `data/base` in content 2 of the WAD |
-| `TimeTrial/mod` | Sanctuary Time Attack: `mod` in content 3 (optional) |
-| `boss/mod` | Boss Attack: `mod` in content 4 (optional) |
-| `Curly/mod` | Curly Story: `mod` in content 5 (optional) |
-
-The contents are U8 archives, and every file inside is compressed with LZ11. Unpack both before packaging.
-
-The DOS version uses the original-size art, because the screen is 320x240 and the double-size art takes three times as
-long to draw. Where a mode changed the double-size art only, `pack.py` shrinks the changed parts. The music is Organya.
+`package.sh` takes the same folders as `pack.py`. Without a folder it makes `build/doukutsu-rs-dos.zip`, the download
+without game files. `setup.sh` leaves your own Rust alone: everything stays in `.toolchain`, and deleting that folder
+removes it.
 
 ## webRcade
 

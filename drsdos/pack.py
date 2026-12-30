@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Packs Cave Story into CAVE.DAT for the DOS version.
+"""Packs Cave Story for the DOS version. Needs Python 3.8 or newer, and nothing else.
 
-Usage: pack.py <game folder> <output file>
+Usage: pack.py <game folder> [output file]
 
-The game folder holds either the freeware game (Doukutsu.exe and data/), or the unpacked files of the WiiWare version
-(base/, and optionally Curly/mod/, boss/mod/ and TimeTrial/mod/). It is only read.
+Writes CAVE.DAT next to this script. If CAVE.EXE is there too, it also makes a zip for webRcade.
+With an output file, only that file is written.
+
+The game folder is only read. It holds one of these:
+- the freeware game: Doukutsu.exe and the data folder
+- the contents of the WiiWare version's WAD: a number of .app files
+- the WiiWare version, unpacked further: base, and optionally Curly/mod, boss/mod and TimeTrial/mod
 
 Freeware: resources that live inside Doukutsu.exe (music, a few pictures and the stage table) are extracted in memory.
 WiiWare: only the original-size art and the Organya music are packed, because DOS has no use for the rest.
@@ -12,9 +17,11 @@ WiiWare: only the original-size art and the Organya music are packed, because DO
 import pathlib
 import struct
 import sys
+import zipfile
 
 STAGE_COUNT = 95
 STAGE_ENTRY = 0xC8
+PROGRAM = ("CAVE.EXE", "CWSDPMI.EXE", "PADMAP.DBP", "README.TXT", "LICENSE.TXT")
 
 
 def exe_sections(exe):
@@ -126,6 +133,7 @@ SHRINK = {"title", "ui", "credit01a", "credit02a", "credit03a"}
 # Never shown by the engine. It recognizes the WiiWare version by strap_a_en.bmp, so that one stays as an empty file.
 UNUSED = {"strap_a_en", "strap_a_fr", "strap_a_sp", "strap_b_en", "strap_b_fr", "strap_b_sp", "cs_esrb"}
 MODS = {"curly": "Curly", "boss": "boss", "timetrial": "TimeTrial"}
+MOD_TITLES = {"curly": b"Curly Story", "boss": b"Boss Attack", "timetrial": b"Sanctuary"}
 
 
 def merge(changed, base, original):
@@ -156,21 +164,88 @@ def swap_characters(sheet):
     return picture.bmp()
 
 
-def wiiware(game):
-    def read(folder):
-        found = {}
-        for path in sorted(folder.rglob("*")):
-            if path.is_file() and not path.name.startswith("."):
-                found[path.relative_to(folder).as_posix().lower()] = path.read_bytes()
-        return found
+def lz11(data):
+    """Undoes the compression of every file in the WiiWare version."""
+    size, at = int.from_bytes(data[1:4], "little"), 4
+    out = bytearray()
+    while len(out) < size:
+        flags, at = data[at], at + 1
+        for bit in range(7, -1, -1):
+            if len(out) >= size:
+                break
+            if not flags >> bit & 1:
+                out.append(data[at])
+                at += 1
+                continue
+            kind = data[at] >> 4
+            if kind == 0:
+                length, at = (data[at] << 4 | data[at + 1] >> 4) + 0x11, at + 1
+            elif kind == 1:
+                length, at = ((data[at] & 15) << 12 | data[at + 1] << 4 | data[at + 2] >> 4) + 0x111, at + 2
+            else:
+                length = kind + 1
+            back, at = ((data[at] & 15) << 8 | data[at + 1]) + 1, at + 2
+            if back > len(out):
+                sys.exit("A WiiWare file is damaged")
+            piece = out[-back:]
+            out += (piece * (length // back + 1))[:length]
+    return bytes(out)
 
+
+def u8_archive(data):
+    """Returns {lowercase path: content} for a Wii U8 archive."""
+    root = struct.unpack_from(">I", data, 4)[0]
+    count = struct.unpack_from(">I", data, root + 8)[0]
+    names = root + 12 * count
+    files, folders = {}, [(count, "")]
+    for i in range(1, count):
+        kind, start, size = struct.unpack_from(">III", data, root + 12 * i)
+        name = names + (kind & 0xFFFFFF)
+        while i >= folders[-1][0]:
+            folders.pop()
+        path = folders[-1][1] + data[name:data.index(b"\0", name)].decode("latin-1").lower()
+        if kind >> 24:
+            folders.append((size, path + "/"))
+        elif not path.rpartition("/")[2].startswith("."):
+            files[path] = data[start:start + size]
+    return files
+
+
+def wiiware_files(game):
+    """Returns the files of each part of the WiiWare version: "base" and the keys of MODS."""
+    def below(files, folder):
+        return {name[len(folder):]: data for name, data in files.items() if name.startswith(folder)}
+
+    parts = {}
+    archives = [data for data in (path.read_bytes() for path in sorted(game.glob("*.app"))) if data[:4] == b"U\xaa8-"]
+    if archives:
+        for archive in map(u8_archive, archives):
+            if "data/base/strap_a_en.bmp" in archive:
+                parts["base"] = below(archive, "data/base/")
+            elif "mod/mod.txt" in archive:
+                mod = below(archive, "mod/")
+                title = mod["mod.txt"]
+                title = lz11(title) if title[:1] == b"\x11" else title
+                key = next((k for k, word in MOD_TITLES.items() if word in title), None)
+                if key:
+                    parts[key] = mod
+    else:
+        for key, folder in {"base": game / "base", **{k: game / v / "mod" for k, v in MODS.items()}}.items():
+            if folder.is_dir():
+                parts[key] = {path.relative_to(folder).as_posix().lower(): path.read_bytes()
+                              for path in sorted(folder.rglob("*")) if path.is_file() and path.name[0] != "."}
+    for key, files in parts.items():
+        if any(data[:1] == b"\x11" for name, data in files.items() if name.endswith((".bmp", ".pbm"))):
+            parts[key] = {name: lz11(data) if data[:1] == b"\x11" and not name.startswith("ogg/") else data
+                          for name, data in files.items()}
+    return parts
+
+
+def wiiware(parts):
     def size(bmp):
         return struct.unpack_from("<ii", bmp, 18)
 
-    base = read(game / "base")
-    if any(content[:1] == b"\x11" for name, content in base.items() if name.endswith(".bmp")):
-        sys.exit("The files in base are still compressed (LZ11), unpack them first")
-
+    base = parts["base"]
     files = {}
     for name, content in base.items():
         stem, _, kind = name.rpartition(".")
@@ -190,10 +265,10 @@ def wiiware(game):
 
     mods = []
     for key, folder in MODS.items():
-        if not (game / folder / "mod" / "mod.txt").is_file():
+        mod = parts.get(key, {})
+        if "mod.txt" not in mod:
             continue
         mods.append(f"{key} R+ P{len(mods) + 1} /{folder}/mod/")
-        mod = read(game / folder / "mod")
         for name, content in mod.items():
             stem, _, kind = name.rpartition(".")
             # The game prefers .bmp, and most .pbm files are copies of the original art.
@@ -217,15 +292,18 @@ def wiiware(game):
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    game, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+    game, here = pathlib.Path(sys.argv[1]), pathlib.Path(__file__).resolve().parent
+    output = pathlib.Path(sys.argv[2]) if len(sys.argv) == 3 else here / "CAVE.DAT"
     if (game / "Doukutsu.exe").is_file() and (game / "data").is_dir():
-        files = freeware(game)
-    elif (game / "base" / "strap_a_en.bmp").is_file():
-        files = wiiware(game)
+        files, zip_name = freeware(game), "cavestory-dos.zip"
     else:
-        sys.exit(f"{game} needs to contain Doukutsu.exe and a data folder, or the base folder of the WiiWare version")
+        parts = wiiware_files(game)
+        if "strap_a_en.bmp" not in parts.get("base", {}):
+            sys.exit(f"No Cave Story was found in {game}. It needs to contain Doukutsu.exe and the data folder, or the "
+                     ".app files of the WiiWare version.")
+        files, zip_name = wiiware(parts), "cavestory-wiiware-dos.zip"
 
     songs = sum(name.endswith(".org") for name in files)
     names = sorted(files)
@@ -237,6 +315,12 @@ def main():
         body += files[name]
     output.write_bytes(b"DRSPACK1" + struct.pack("<II", len(names), table_size) + table + body)
     print(f"{output}: {len(names)} files, {songs} songs, {output.stat().st_size // 1024} KB")
+
+    if len(sys.argv) == 2 and all((here / name).is_file() for name in PROGRAM):
+        with zipfile.ZipFile(here / zip_name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+            for name in (*PROGRAM, "CAVE.DAT"):
+                archive.write(here / name, name)
+        print(f"{here / zip_name}: ready for webRcade")
 
 
 if __name__ == "__main__":

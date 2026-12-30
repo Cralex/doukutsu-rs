@@ -19,7 +19,17 @@ if [ ! -x "$tools/djgpp/bin/i586-pc-msdosdjgpp-gcc" ]; then
     curl -sSfL "https://github.com/andrewwutw/build-djgpp/releases/download/v3.4/$djgpp" | tar xj -C "$tools"
 fi
 if [ ! -f "$tools/cwsdpmi/bin/CWSDPMI.EXE" ]; then
-    curl -sSfL https://www.delorie.com/pub/djgpp/current/v2misc/csdpmi7b.zip -o "$tools/csdpmi7b.zip"
+    # The author's site, and two mirrors in case it is down.
+    for site in https://sandmann.dotster.com/cwsdpmi https://www.delorie.com/pub/djgpp/current/v2misc \
+        https://ftp.fu-berlin.de/pc/languages/djgpp/current/v2misc; do
+        curl -sSfL --connect-timeout 20 "$site/csdpmi7b.zip" -o "$tools/csdpmi7b.zip" && break
+    done
+    python3 - "$tools/csdpmi7b.zip" <<'PY'
+import hashlib, sys
+if hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest() != \
+        "deacda0488e1cdd7c4a9f32fab45662b34c0ed6b2d7d4d13bc07041b62004a8c":
+    sys.exit("csdpmi7b.zip is not the expected file")
+PY
     unzip -qo "$tools/csdpmi7b.zip" -d "$tools/cwsdpmi"
 fi
 

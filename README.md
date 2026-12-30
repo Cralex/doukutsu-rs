@@ -4,6 +4,11 @@ A reimplementation of the Cave Story (Doukutsu Monogatari) engine with many qual
 improvements. It lets you enjoy the 2004 indie classic like a modern game, with support for the
 original freeware, Cave Story+, and Nintendo Switch data files.
 
+> [!NOTE]
+> This fork adds an MS-DOS version, which also runs in the browser through webRcade.
+> [Download it](https://github.com/Cralex/doukutsu-rs/releases) or
+> [read how to play and build it](./drsdos/README.md).
+
 [Join the Discord server](https://discord.gg/fbRsNNB)
 
 [![CI](https://github.com/doukutsu-rs/doukutsu-rs/actions/workflows/ci.yml/badge.svg?branch=master)](https://nightly.link/doukutsu-rs/doukutsu-rs/workflows/ci/master?preview)
