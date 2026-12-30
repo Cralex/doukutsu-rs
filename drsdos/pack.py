@@ -455,7 +455,7 @@ def plain(data):
 
 def rename_songs(files, edition):
     """Gives the songs the names that the engine looks for."""
-    names = {"breakdown": "bdown", "lastbtl3": "lastbt3"}  # Cave Story+ and CSE2 Enhanced
+    names = {"breakdown": "bdown", "lastbtl3": "lastbt3", "ikachan": "ika"}  # Cave Story+ and CSE2 Enhanced
     if edition == "nxengine":
         names = {"fanfale2": "fanfale3", "fanfale3": "fanfale2"}
     result = {}

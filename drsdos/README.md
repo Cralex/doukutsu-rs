@@ -10,7 +10,7 @@ player in mind. It needs a Pentium, 16 MB of memory and a video card with VESA 2
 | [NXEngine-evo](https://github.com/nxengine/nxengine-evo/releases) | Works, in English and without its mods |
 | CSE2 Enhanced ([archive](https://github.com/ewancg/CSE2EX)) | Works, with `game_english` or `game_japanese` |
 | Cave Story+ for PC (2011), WiiWare demo | Should work; only tested with stand-ins |
-| Cave Story+ for Switch | Experimental; only tested with a stand-in, and always 4:3 |
+| Cave Story+ for Switch, with its update | Works, always 4:3 |
 
 Stand-ins are other versions' files, arranged the same way. If you own one of these, please report how it goes.
 `.ogg` music isn't supported. The 2026 PC update of Cave Story+ isn't supported by doukutsu-rs itself.
