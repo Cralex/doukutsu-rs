@@ -219,7 +219,7 @@ PICTURES = ("png", "bmp", "pbm")  # in the order the engine looks for them
 # Original widths of pictures that have no usable original-size version.
 SHRINK = {"title": 320, "ui": 128, "credit01a": 160, "credit02a": 160, "credit03a": 160}
 # Never shown by the engine. It recognizes the WiiWare version by strap_a_en.bmp, so that one stays as an empty file.
-UNUSED = {"strap_a_en", "strap_a_fr", "strap_a_sp", "strap_b_en", "strap_b_fr", "strap_b_sp", "cs_esrb"}
+UNUSED = {"cs_esrb", *(f"strap_{part}_{language}" for part in "ab" for language in ("en", "fr", "sp", "du", "gr", "it"))}
 # What the WiiWare version has instead of a mods.txt.
 MODS = {"Curly/mod": b"Curly Story", "boss/mod": b"Boss Attack", "TimeTrial/mod": b"Sanctuary"}
 
